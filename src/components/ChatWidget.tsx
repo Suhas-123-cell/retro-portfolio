@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { MessageCircle, Send, X } from 'lucide-react'
 import WebMark from './WebMark'
@@ -15,12 +15,49 @@ const SUGGESTIONS = [
   "Tell me about IntentShield",
 ]
 
-// The model replies with light markdown (**bold**, "- " and "1." lists); render just that, no raw asterisks.
+// Markdown links, full URLs, bare domains the prompt uses (github.com/..., linkedin.com/...) and emails.
+const LINK =
+  /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+|(?:www\.)?(?:github\.com|linkedin\.com|huggingface\.co|suhaschowdary\.qzz\.io)(?:\/[^\s<>()]*)?)|([\w.+-]+@[\w-]+\.[\w.-]*\w)/g
+
+function linkify(text: string, keyPrefix: string) {
+  const out: ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(LINK)) {
+    let label = m[1] ?? m[3] ?? m[4]
+    let href = m[2] ?? m[3]
+    let end = m.index + m[0].length
+    if (m[3]) {
+      // Leave sentence punctuation outside the link.
+      const trail = /[.,;:!?'"]+$/.exec(label)?.[0] ?? ''
+      label = label.slice(0, label.length - trail.length)
+      end -= trail.length
+      href = /^https?:\/\//.test(label) ? label : `https://${label}`
+    }
+    if (m.index > last) out.push(text.slice(last, m.index))
+    const key = `${keyPrefix}-${m.index}`
+    out.push(
+      m[4] ? (
+        <a key={key} href={`mailto:${label}`} className="break-all underline decoration-hero decoration-2 underline-offset-2">
+          {label}
+        </a>
+      ) : (
+        <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-hero decoration-2 underline-offset-2">
+          {label}
+        </a>
+      ),
+    )
+    last = end
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+
+// The model replies with light markdown (**bold**, "- " and "1." lists, links); render just that, no raw asterisks.
 function inline(text: string) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') && part.length > 4
-      ? <strong key={i} className="font-bold">{part.slice(2, -2)}</strong>
-      : part,
+      ? <strong key={i} className="font-bold">{linkify(part.slice(2, -2), `b${i}`)}</strong>
+      : linkify(part, `t${i}`),
   )
 }
 
